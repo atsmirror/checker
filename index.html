@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATS Mirror resume checker</title>
+<meta name="claude:search" content="A resume keyword checker. Paste a job post and a resume, press Check, and a horizontal match-score scale shows how many of the job's keywords the resume contains, with found and missing words as chips. A button copies a ready-made rewrite prompt for any AI chat. Also called an ATS checker or resume scanner.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm precision tool for a stressed job seeker; plain words, one clear verdict.
+   IDEA: a measuring instrument: the resume is held against the job post and read on a scale.
+   PICTURE: one long horizontal scale 0-100% with an orange pointer, readout above it.
+   COLOUR and TYPE: aluminium ground, black ink, orange pointer; Geist 500 + Geist.
+   LAYOUT: readout + scale first, two input panels below, chips and actions under the scale. */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1d1f22);--ink:light-dark(#111214,#eceef1);--mute:light-dark(#5d626b,#9aa0aa);--line:light-dark(#c9ccd2,#33363c);--acc:#ff4f00;--ok:light-dark(#127a3e,#4cd08a);--okbg:light-dark(#dff3e6,#163222);--no:light-dark(#b42318,#ff8a7d);--nobg:light-dark(#fde4e1,#3a1a17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+button{font:inherit;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="band">
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 32px}
+h1{font-size:clamp(30px,4.4vw,48px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
+.sub{color:var(--mute);margin:8px 0 0;max-width:60ch}
+.read{text-align:right}
+.big{font-size:clamp(48px,8vw,88px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.verdict{font-weight:500;margin-top:6px}
+.scale{position:relative;height:96px;margin:28px 0 6px}
+.track{position:absolute;left:0;right:0;top:34px;height:14px;border-radius:7px;background:linear-gradient(90deg,var(--nobg) 0 60%,light-dark(#fff0d6,#3a2c12) 60% 80%,var(--okbg) 80%);border:1px solid var(--line)}
+.ticks{position:absolute;left:0;right:0;top:56px;display:flex;justify-content:space-between;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.ticks span{width:0;display:flex;justify-content:center;white-space:nowrap}
+.ptr{position:absolute;top:0;left:0;width:0;transition:left .7s cubic-bezier(.2,.8,.2,1)}
+.ptr i{position:absolute;left:-2px;top:14px;width:4px;height:44px;background:var(--acc);border-radius:2px;box-shadow:0 0 0 3px var(--bg)}
+.ptr b{position:absolute;left:-8px;top:2px;width:0;height:0;border:8px solid transparent;border-top:10px solid var(--acc)}
+.zones{display:flex;font-size:13px;color:var(--mute);margin-top:-4px}
+.zones span{flex:0 0 60%}.zones span+span{flex-basis:20%}.zones span:last-child{flex-basis:20%;text-align:right}
+.meta{display:flex;flex-wrap:wrap;gap:8px 24px;color:var(--mute);font-size:15px;margin-top:14px}
+.meta strong{color:var(--ink);font-variant-numeric:tabular-nums}
+</style>
+<div class="top">
+  <div>
+    <h1>Hold your resume up to the job post</h1>
+    <p class="sub">Paste both, press Check. You'll see which of the job's keywords the applicant tracking system will find in your resume, and which ones are missing.</p>
+  </div>
+  <div class="read" aria-live="polite">
+    <div class="big" id="pct">–</div>
+    <div class="verdict" id="verdict">Paste a job post and your resume</div>
+  </div>
+</div>
+<div class="scale" aria-hidden="true">
+  <div class="track"></div>
+  <div class="ptr" id="ptr"><b></b><i></i></div>
+  <div class="ticks"><span>0%</span><span>20%</span><span>40%</span><span>60%</span><span>80%</span><span>100%</span></div>
+</div>
+<div class="zones" aria-hidden="true"><span>Not ready</span><span>Almost</span><span>Ready to send</span></div>
+<div class="meta" id="meta"></div>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:32px}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.pane label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:500}
+.pane label small{color:var(--mute);font-weight:400;font-size:13px}
+textarea,input{width:100%;font:16px/1.5 Geist,system-ui,sans-serif;color:var(--ink);background:light-dark(#fff,#15171a);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:8px}
+textarea{height:260px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.go{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700;padding:0 28px}
+.note{font-size:13px;color:var(--mute)}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}textarea{height:200px}}
+</style>
+<p class="note" id="sampleNote" style="margin-top:28px">Sample job post and resume loaded so you can see how it works. Press Clear and paste your own.</p>
+<div class="grid">
+  <div class="pane">
+    <label for="job">1. The job post <small>copy the whole description</small></label>
+    <input id="title" placeholder="Job title (optional), e.g. Marketing Coordinator" autocomplete="off">
+    <textarea id="job" spellcheck="false"></textarea>
+  </div>
+  <div class="pane">
+    <label for="cv">2. Your resume <small>select all text, copy, paste</small></label>
+    <textarea id="cv" spellcheck="false" style="height:316px"></textarea>
+  </div>
+</div>
+<div class="row">
+  <button class="go" id="check">Check my resume</button>
+  <button id="clear">Clear</button>
+  <span class="note">Runs in your browser. Nothing you paste is uploaded or saved.</span>
+</div>
+
+<style>
+.res{margin-top:36px;display:none}
+.res.on{display:block}
+h2{font-size:22px;margin:0 0 4px;line-height:1.2}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 26px;padding:0;list-style:none}
+.chips li{border-radius:999px;padding:6px 12px;font-size:15px;font-weight:500;white-space:nowrap}
+.chips .no{background:var(--nobg);color:var(--no)}
+.chips .ok{background:var(--okbg);color:var(--ok)}
+.chips em{font-style:normal;font-size:12px;font-weight:700;margin-left:6px;opacity:.8}
+.act{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:14px;padding:18px}
+.act ol{margin:8px 0 0;padding-left:20px}
+.toast{min-height:22px;font-size:14px;color:var(--ok);margin-top:8px}
+</style>
+<section class="res" id="res">
+  <h2 id="missH">Missing from your resume</h2>
+  <p class="note">Add the ones you truly have experience with, using the job post's exact words. <b>Must</b> = the post treats it as required.</p>
+  <ul class="chips" id="miss"></ul>
+  <h2 id="foundH">Already in your resume</h2>
+  <ul class="chips" id="found"></ul>
+  <div class="act">
+    <h2>Fix it in one paste</h2>
+    <ol>
+      <li>Press <b>Copy my rewrite prompt</b>. It already contains your resume and the missing keywords.</li>
+      <li>Paste it into ChatGPT, Claude, Gemini or Copilot (free versions work).</li>
+      <li>Paste the new resume back here and press Check again. Aim for 80%+.</li>
+    </ol>
+    <div class="row">
+      <button class="go" id="copyP">Copy my rewrite prompt</button>
+      <button id="copyK">Copy keywords for the Workbook</button>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+  <p class="note" style="margin-top:20px">This checker recognises common skills, tools, certifications and job phrases. Very company-specific terms can slip through, so read the job post once yourself too. No tool can guarantee an interview: only add experience you really have.</p>
+</section>
+</main>
+
+<script>
+{
+const SKILLS=`Microsoft Excel|Excel|Google Sheets|Microsoft Word|PowerPoint|Outlook|Microsoft Office|Microsoft 365|Office 365|Google Workspace|G Suite|Microsoft Teams|SharePoint|Salesforce|HubSpot|Zoho|SAP|Oracle|NetSuite|QuickBooks|Xero|Workday|ADP|BambooHR|Tableau|Power BI|Looker|SQL|MySQL|PostgreSQL|Python|Java|JavaScript|TypeScript|React|Angular|Vue|Node.js|C#|C++|.NET|PHP|Ruby|Swift|Kotlin|HTML|CSS|REST APIs|API|AWS|Azure|Google Cloud|GCP|Docker|Kubernetes|Terraform|Git|GitHub|CI/CD|Linux|Jira|Confluence|Asana|Trello|Monday.com|Notion|Slack|Zendesk|Intercom|Freshdesk|Shopify|WordPress|Figma|Sketch|Adobe Creative Suite|Adobe Photoshop|Photoshop|Illustrator|InDesign|Premiere Pro|After Effects|Canva|Google Analytics|GA4|Google Ads|Meta Ads|Facebook Ads|LinkedIn Ads|Mailchimp|Klaviyo|Marketo|Hootsuite|Sprout Social|SEO|SEM|PPC|CRM|ERP|ATS|machine learning|artificial intelligence|AI|ChatGPT|generative AI|data analysis|data analytics|data visualization|data entry|data management|reporting|dashboards|KPIs|metrics|A/B testing|statistics|forecasting|budgeting|budget|financial analysis|financial modeling|financial reporting|accounts payable|accounts receivable|bookkeeping|payroll|reconciliation|reconciliations|general ledger|month-end close|GAAP|auditing|audit|tax preparation|invoicing|billing|collections|cost reduction|P&L|project management|program management|product management|stakeholder management|vendor management|change management|risk management|operations management|process improvement|continuous improvement|Six Sigma|Agile|Scrum|Kanban|waterfall|roadmap|requirements gathering|business analysis|quality assurance|quality control|QA|testing|troubleshooting|technical support|help desk|IT support|customer service|customer support|customer success|customer experience|client relations|client relationships|account management|relationship building|sales|B2B|B2C|SaaS|lead generation|prospecting|cold calling|pipeline management|upselling|negotiation|quota|business development|partnerships|market research|marketing strategy|digital marketing|content marketing|content creation|content calendar|editorial calendar|copywriting|email marketing|social media|social media marketing|community management|brand management|branding|public relations|PR|communications|campaign management|marketing campaigns|campaign performance|event planning|graphic design|video editing|UX|UI|user research|wireframes|prototyping|inventory management|supply chain|logistics|procurement|purchasing|shipping|receiving|warehouse|forklift|fulfillment|scheduling|dispatch|fleet management|manufacturing|production|OSHA|safety|compliance|regulatory compliance|HIPAA|EHR|EMR|patient care|medical terminology|CPR|BLS|recruiting|talent acquisition|onboarding|training|coaching|mentoring|employee relations|performance management|HRIS|benefits administration|administrative support|calendar management|travel arrangements|office management|executive support|front desk|reception|point of sale|POS|cash handling|retail|merchandising|food safety|leadership|team leadership|people management|team management|supervision|cross-functional|collaboration|communication skills|written communication|verbal communication|presentation skills|public speaking|problem solving|problem-solving|critical thinking|decision making|time management|organizational skills|attention to detail|detail-oriented|multitasking|prioritization|fast-paced|self-starter|independently|bilingual|Spanish|French|Bachelor's degree|Master's degree|MBA|associate degree|high school diploma|GED|PMP|CPA|CFA|SHRM|CompTIA|Security+|CISSP|ITIL|Scrum Master|CDL|driver's license`.split('|');
+const STOP=new Set('US USA EEO EOE OUR WE THE AND OR YOU YOUR PTO LLC INC CEO CFO COO HR FAQ TBD NA N/A ETC WFH IT OK AM PM USD ID'.split(' '));
+const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const rx=t=>new RegExp('(?<![A-Za-z0-9])'+esc(t)+'(?:s|es)?(?![A-Za-z0-9+#])','gi');
+const count=(t,txt)=>(txt.match(rx(t))||[]).length;
+const has=(t,txt)=>rx(t).test(txt);
+
+function sections(job){
+  const lines=job.split(/\n+/);let mode='',req='',pref='';
+  for(const l of lines){
+    const s=l.trim().toLowerCase();
+    const head=s.length<60&&!/^[-•*·▪–]/.test(s)&&!/[.;]$/.test(s);
+    if(!head){}
+    else if(/(requir|qualif|must have|what you(.ll)? (need|bring)|minimum|basic|you have|who you are)/.test(s))mode='r';
+    else if(/(prefer|nice to have|bonus|plus|desired|good to have)/.test(s))mode='p';
+    else if(/(benefit|perks|about us|what we offer|compensation|salary)/.test(s))mode='';
+    if(mode==='r')req+=l+'\n';else if(mode==='p')pref+=l+'\n';
+  }
+  return{req,pref};
+}
+
+function extract(job){
+  const found=[];const seen=new Set();
+  for(const t of SKILLS){
+    if(seen.has(t.toLowerCase()))continue;
+    const m=job.match(rx(t));
+    if(m){seen.add(t.toLowerCase());found.push({term:t,n:m.length});}
+  }
+  const extra=job.match(/\b(?:[A-Z]{2,6}\d?|[A-Z][a-z]+[A-Z][A-Za-z]+)\b/g)||[];
+  for(const e of extra){
+    const k=e.toLowerCase();
+    if(STOP.has(e.toUpperCase())||seen.has(k))continue;
+    seen.add(k);found.push({term:e,n:count(e,job)});
+  }
+  const out=found.filter(a=>!found.some(b=>b!==a&&b.term.length>a.term.length&&rx(a.term).test(b.term)));
+  const {req,pref}=sections(job);
+  for(const k of out){
+    if(req&&has(k.term,req))k.must=true;
+    else if(pref&&has(k.term,pref))k.must=false;
+    else k.must=k.n>=2;
+  }
+  out.sort((a,b)=>(b.must-a.must)||(b.n-a.n));
+  return out.slice(0,35);
+}
+
+window.ATS={extract,has};
+if(typeof document==='undefined'){}else{
+const $=id=>document.getElementById(id);
+const SAMPLE_JOB=`Marketing Coordinator - Example Co. (sample)
+
+We're looking for a Marketing Coordinator to support our growing team.
+
+What you'll do
+- Plan and publish content across social media channels
+- Own the content calendar and coordinate with cross-functional teams
+- Build and send email marketing campaigns in HubSpot
+- Track campaign performance in Google Analytics and report on KPIs
+
+Requirements
+- 2+ years of experience in digital marketing or social media marketing
+- Hands-on experience with email marketing and HubSpot
+- Strong copywriting and communication skills
+- Working knowledge of Google Analytics and Microsoft Excel
+
+Nice to have
+- Experience with Canva or Adobe Photoshop
+- Basic SEO knowledge
+- Event planning experience
+
+Benefits
+- Health insurance, 401(k), PTO`;
+const SAMPLE_CV=`JORDAN LEE
+Marketing Assistant, Bright Home Goods (2022–2025)
+- Planned and published weekly posts on Instagram and Facebook, growing followers 40%
+- Wrote newsletters in Mailchimp for 12,000 subscribers
+- Coordinated 3 product launch events with vendors
+- Tracked results in Excel and presented monthly reports
+- Managed the content calendar
+Skills: Canva, copywriting, social media marketing, project management
+Education: Bachelor's degree in Communications`;
+let last=null,touched=false;
+function check(){
+  const job=$('job').value,cv=$('cv').value;
+  if(!job.trim()||!cv.trim()){$('verdict').textContent='Paste a job post and your resume';return;}
+  const kws=extract(job).map(k=>({...k,ok:has(k.term,cv)}));
+  last=kws;
+  const tot=kws.length,ok=kws.filter(k=>k.ok).length;
+  const must=kws.filter(k=>k.must),mok=must.filter(k=>k.ok).length;
+  const p=tot?Math.round(ok/tot*100):0,mp=must.length?Math.round(mok/must.length*100):null;
+  $('pct').textContent=tot?p+'%':'–';
+  $('ptr').style.left=p+'%';
+  $('verdict').textContent=!tot?'No keywords found: paste the full job post':
+    (p>=80&&(mp===null||mp>=90))?'Ready to send':p>=60?'Almost: add the missing words':'Not ready: rewrite before sending';
+  $('meta').innerHTML=tot?`<span><strong>${ok}</strong> of <strong>${tot}</strong> keywords found</span>`+
+    (mp!==null?`<span>Must-haves: <strong>${mok}/${must.length}</strong> (${mp}%)</span>`:''):'';
+  const chip=(k,c)=>{const li=document.createElement('li');li.className=c;li.textContent=k.term;if(k.must){const e=document.createElement('em');e.textContent='MUST';li.append(e);}return li;};
+  $('miss').replaceChildren(...kws.filter(k=>!k.ok).map(k=>chip(k,'no')));
+  $('found').replaceChildren(...kws.filter(k=>k.ok).map(k=>chip(k,'ok')));
+  $('missH').textContent=`Missing from your resume (${tot-ok})`;
+  $('foundH').textContent=`Already in your resume (${ok})`;
+  $('res').classList.add('on');$('toast').textContent='';
+}
+function prompt(){
+  const miss=last.filter(k=>!k.ok),t=$('title').value.trim();
+  return `I'm applying for ${t?'the role of '+t:'a job'}. An applicant tracking system will scan my resume for the job post's keywords.
+
+Rewrite my resume so it naturally includes these missing keywords, using their exact wording, ONLY where they are true for my experience:
+Must-have: ${miss.filter(k=>k.must).map(k=>k.term).join(', ')||'none'}
+Nice-to-have: ${miss.filter(k=>!k.must).map(k=>k.term).join(', ')||'none'}
+
+Rules:
+- Do not invent jobs, tools, numbers or results I didn't mention.
+- If a keyword doesn't fit honestly, leave it out and list it at the end under "Not added" with a one-line reason.
+- Keep standard headings (Summary, Experience, Education, Skills), one column, no tables.
+- Start bullets with strong action verbs. Keep my real dates and job titles.
+- Return the full resume as plain text, then the "Not added" list.
+
+MY RESUME:
+${$('cv').value.trim()}`;
+}
+async function copy(txt,msg){
+  try{await navigator.clipboard.writeText(txt);$('toast').textContent=msg;}
+  catch(e){$('toast').textContent='Copy was blocked by your browser. Select the text manually instead.';}
+}
+$('check').addEventListener('click',check);
+$('clear').addEventListener('click',()=>{['job','cv','title'].forEach(i=>$(i).value='');$('sampleNote').hidden=true;$('res').classList.remove('on');$('pct').textContent='–';$('ptr').style.left='0%';$('meta').innerHTML='';$('verdict').textContent='Paste a job post and your resume';$('job').focus();});
+$('copyP').addEventListener('click',()=>last&&copy(prompt(),'Copied. Paste it into your AI chat.'));
+$('copyK').addEventListener('click',()=>last&&copy(last.map(k=>k.term+'\t'+(k.must?'Must-have':'Nice-to-have')).join('\n'),'Copied. Paste into the first keyword cell of the ATS Mirror tab.'));
+['job','cv'].forEach(i=>$(i).addEventListener('input',()=>{if(!touched){touched=true;$('sampleNote').hidden=true;}}));
+$('job').value=SAMPLE_JOB;$('cv').value=SAMPLE_CV;$('title').value='Marketing Coordinator';
+check();
+}
+}
+</script>
+</body>
+</html>
